@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>多维谐波晶格</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0b1021;
+      color: #e8ecf2;
+      overflow: hidden;
+      display: flex;
+      height: 100vh;
+    }
+    #sidebar {
+      width: 360px;
+      background: #0f152b;
+      border-right: 1px solid rgba(255,255,255,0.08);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    #sidebar h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0.02em;
+    }
+    #sidebar .muted { color: #9fb3c8; font-size: 13px; }
+    #controls, #search-box, #legend, #selection {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    #controls h2, #search-box h2, #legend h2, #selection h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .field:last-child { margin-bottom: 0; }
+    .field input[type="number"] {
+      width: 80px;
+      background: #0c1022;
+      border: 1px solid rgba(255,255,255,0.1);
+      color: #e8ecf2;
+      padding: 6px 8px;
+      border-radius: 6px;
+    }
+    .btn {
+      background: linear-gradient(135deg,#2e7ce3,#4dd4c6);
+      border: none;
+      color: #0b1021;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 10px;
+      cursor: pointer;
+      transition: transform 120ms ease, box-shadow 120ms ease;
+      width: 100%;
+      margin-top: 6px;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+    #search-box input {
+      width: 100%;
+      padding: 8px 10px;
+      background: #0c1022;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px;
+      color: #e8ecf2;
+      margin-bottom: 8px;
+    }
+    #results {
+      max-height: 180px;
+      overflow-y: auto;
+      display: grid;
+      gap: 6px;
+    }
+    .result-item {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .result-item:hover { border-color: rgba(255,255,255,0.14); }
+    #legend .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .swatch {
+      width: 16px;
+      height: 6px;
+      border-radius: 999px;
+    }
+    #selection {
+      font-size: 13px;
+      line-height: 1.6;
+      min-height: 120px;
+    }
+    #selection strong { color: #fff; }
+    #selection .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace; }
+    #canvas-container { flex: 1; position: relative; }
+    canvas { display: block; }
+    #hud {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(10,12,26,0.7);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #c7d2e0;
+      max-width: 360px;
+      pointer-events: none;
+      line-height: 1.5;
+    }
+    #hud strong { color: #fff; }
+    #footer-note {
+      font-size: 12px;
+      color: #93a8c2;
+      margin-top: -4px;
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div>
+      <h1>多维谐波晶格</h1>
+      <div class="muted">原始 3-limit 以 D 为中心，自动衍生 5 / 7 / 11-limit 线与二阶延伸。</div>
+    </div>
+
+    <section id="controls">
+      <h2>设置</h2>
+      <div class="field"><label>原始 3-limit 延伸 A</label><input id="inputA" type="number" min="1" max="50" value="20"></div>
+      <div class="field"><label>首代延伸 B</label><input id="inputB" type="number" min="1" max="30" value="8"></div>
+      <div class="field"><label>二代延伸 C</label><input id="inputC" type="number" min="1" max="20" value="2"></div>
+      <div class="field"><label>单音时长 u (秒)</label><input id="inputU" type="number" min="0.1" step="0.1" value="0.7"></div>
+      <div class="field"><label>叠加时长 v (秒)</label><input id="inputV" type="number" min="0.5" step="0.1" value="3"></div>
+      <button class="btn" id="rebuild">重建晶格</button>
+      <div id="footer-note">滚轮缩放，双键拖动转动，右键拖移，WS/AD 垂直&水平平移，按住滚轮俯仰/摇头。</div>
+    </section>
+
+    <section id="search-box">
+      <h2>搜索 / 目录</h2>
+      <input id="search" placeholder="输入音符、线或限 (3/5/7/11)..." />
+      <div id="results"></div>
+    </section>
+
+    <section id="legend">
+      <h2>颜色与粗细</h2>
+      <div class="row"><span class="swatch" style="background:#f65064;"></span>3-limit（原始线最粗）</div>
+      <div class="row"><span class="swatch" style="background:#3db7ff;"></span>5-limit</div>
+      <div class="row"><span class="swatch" style="background:#7de37d;"></span>7-limit</div>
+      <div class="row"><span class="swatch" style="background:#caa4ff;"></span>11-limit</div>
+      <div class="row"><span class="swatch" style="background:linear-gradient(90deg,#fff,#666);"></span>线粗细随代数递减</div>
+    </section>
+
+    <section id="selection">
+      <h2>选中信息</h2>
+      <div id="selection-content" class="muted">点击任意球体查看比值、来源与所属线。</div>
+    </section>
+  </aside>
+
+  <div id="canvas-container"></div>
+  <div id="hud">
+    <div><strong>导航</strong>：左键或双键旋转，右键平移，滚轮缩放；按住滚轮进行俯仰/摇头；A/D 左右移动，W/S 上下移动。</div>
+    <div style="margin-top:6px;"><strong>规则</strong>：每个 3-limit 音延伸出 5/7/11 线；首代线继续 3-limit 延伸，且可再派生 5/7/11（第二代）。线越后代越细，球体越小。比值自动压缩至 1–2，分子分母超 9 位采用指数记号。</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.164/build/three.module.js';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.164/examples/jsm/controls/OrbitControls.js';
+
+    const canvasContainer = document.getElementById('canvas-container');
+    const selectionBox = document.getElementById('selection-content');
+    const resultContainer = document.getElementById('results');
+    const searchInput = document.getElementById('search');
+
+    const primeColors = { 3: '#f65064', 5: '#3db7ff', 7: '#7de37d', 11: '#caa4ff' };
+    const orientationMap = {
+      3: new THREE.Vector3(1, 0, 0),
+      5: new THREE.Vector3(0, 1, 0.25),
+      7: new THREE.Vector3(0.15, 0.2, 1),
+      11: new THREE.Vector3(0.7, 0.2, 0.7)
+    };
+
+    const state = {
+      A: 20,
+      B: 8,
+      C: 2,
+      u: 0.7,
+      v: 3,
+      lines: [],
+      notes: [],
+      meshes: [],
+      spheres: [],
+      audioCtx: null,
+      selection: null
+    };
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(canvasContainer.clientWidth, canvasContainer.clientHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    canvasContainer.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2('#05060f', 0.015);
+    const camera = new THREE.PerspectiveCamera(55, canvasContainer.clientWidth / canvasContainer.clientHeight, 0.1, 5000);
+    camera.position.set(7, 4, 10);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = true;
+    controls.maxDistance = 500;
+    controls.minDistance = 2;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    const ambient = new THREE.AmbientLight('#b4c7ff', 0.4);
+    scene.add(ambient);
+    const dir = new THREE.DirectionalLight('#ffffff', 0.8);
+    dir.position.set(4, 6, 8);
+    scene.add(dir);
+
+    const grid = new THREE.GridHelper(120, 60, '#23335c', '#131c33');
+    grid.position.y = -2.5;
+    scene.add(grid);
+
+    const space = new THREE.Group();
+    scene.add(space);
+
+    const letterCycle = ['C','D','E','F','G','A','B'];
+    const baseIndexFromC = 2; // D 是从 C 向上 2 个五度
+
+    function mod(a, b) { return ((a % b) + b) % b; }
+
+    function nameFromFifths(relativeIndex) {
+      const k = relativeIndex + 2; // 相对于 C 的五度数
+      if (k >= 0) {
+        const base = ['C','G','D','A','E','B','F#'];
+        const accPerCycle = Math.floor(k / 7);
+        const idx = k % 7;
+        const raw = base[idx];
+        const sharpCount = accPerCycle + (raw.includes('#') ? 1 : 0);
+        const letter = raw.replace(/[#]/g, '');
+        return letter + '#'.repeat(sharpCount);
+      } else {
+        const pos = -k;
+        const base = ['C','F','Bb','Eb','Ab','Db','Gb'];
+        const accPerCycle = Math.floor(pos / 7);
+        const idx = pos % 7;
+        const raw = base[idx];
+        const flatCount = accPerCycle + (raw.includes('b') ? (raw.match(/b/g) || []).length : 0);
+        const letter = raw.replace(/b/g, '');
+        return letter + 'b'.repeat(flatCount);
+      }
+    }
+
+    function clonePrimeCounts(base) {
+      const counts = { 2:0,3:0,5:0,7:0,11:0 };
+      Object.keys(counts).forEach(p => { counts[p] = base[p] || 0; });
+      return counts;
+    }
+
+    function countsToValue(counts) {
+      return Math.pow(2, counts[2]) * Math.pow(3, counts[3]) * Math.pow(5, counts[5]) * Math.pow(7, counts[7]) * Math.pow(11, counts[11]);
+    }
+
+    function normalizeToOctave(counts) {
+      let value = countsToValue(counts);
+      while (value >= 2) { counts[2] -= 1; value /= 2; }
+      while (value < 1) { counts[2] += 1; value *= 2; }
+      return counts;
+    }
+
+    function bigIntPow(base, exp) {
+      let result = 1n;
+      const b = BigInt(base);
+      const e = Math.abs(exp);
+      for (let i=0;i<e;i++) result *= b;
+      return result;
+    }
+
+    function gcdBig(a,b) { a = a<0n?-a:a; b=b<0n?-b:b; while (b!==0n) { const t=a%b; a=b; b=t; } return a; }
+
+    function ratioString(counts) {
+      const primes = [2,3,5,7,11];
+      let num = 1n, den = 1n;
+      primes.forEach(p => {
+        const e = counts[p] || 0;
+        if (e > 0) num *= bigIntPow(p, e);
+        else if (e < 0) den *= bigIntPow(p, -e);
+      });
+      const g = gcdBig(num, den);
+      num /= g; den /= g;
+      const numStr = num.toString();
+      const denStr = den.toString();
+      const format = (s) => s.length > 9 ? `${s[0]}.${s.slice(1,4)}e${s.length-1}` : s;
+      return `${format(numStr)}/${format(denStr)}`;
+    }
+
+    function countsToFloat(counts) {
+      return Math.pow(2, counts[2]) * Math.pow(3, counts[3]) * Math.pow(5, counts[5]) * Math.pow(7, counts[7]) * Math.pow(11, counts[11]);
+    }
+
+    function createNoteName(baseName, limit, step) {
+      if (limit === 3) return baseName;
+      const sign = step > 0 ? 'raise' : (step < 0 ? 'lower' : 'none');
+      if (limit === 5) {
+        return baseName; // 使用常规升降号区分，不与 7/11 混用
+      }
+      const gamma = limit === 7 ? 'γ' : 'ε';
+      if (sign === 'raise') return `${gamma}${baseName}`;
+      if (sign === 'lower') return `${baseName}${gamma}`;
+      return baseName;
+    }
+
+    function createNoteId(lineId, step) {
+      return `${lineId}_n${step}`;
+    }
+
+    function noteSize(generation) {
+      if (generation === 0) return 0.18;
+      if (generation === 1) return 0.12;
+      return 0.08;
+    }
+
+    function lineThickness(generation) {
+      if (generation === 0) return 0.12;
+      if (generation === 1) return 0.07;
+      return 0.04;
+    }
+
+    function spacingForGeneration(gen) {
+      if (gen === 0) return 1.35;
+      if (gen === 1) return 1.0;
+      return 0.8;
+    }
+
+    function createLine({ id, limit, generation, anchorNote, steps, orientation, derivedFrom }) {
+      const color = primeColors[limit] || '#ffffff';
+      const norm = orientation.clone().normalize();
+      const spaceOffset = norm.clone().cross(new THREE.Vector3(0,1,0)).multiplyScalar(0.12 * (generation+1));
+      const spacing = spacingForGeneration(generation);
+      const notes = [];
+      const positions = [];
+      for (let i=-steps;i<=steps;i++) {
+        const counts = clonePrimeCounts(anchorNote.ratioCounts || anchorNote.counts || {});
+        counts[limit] += i;
+        normalizeToOctave(counts);
+        const pos = anchorNote.position.clone().add(norm.clone().multiplyScalar(i * spacing)).add(spaceOffset);
+        const floatRatio = countsToFloat(counts);
+        const fifthIndex = (anchorNote.fifths || 0) + (limit === 3 ? i : 0);
+        const baseName = nameFromFifths(fifthIndex);
+        const finalName = createNoteName(baseName, limit, i);
+        const note = {
+          id: createNoteId(id, i),
+          lineId: id,
+          name: finalName,
+          ratioCounts: counts,
+          ratio: ratioString(counts),
+          value: floatRatio,
+          limit,
+          generation,
+          position: pos,
+          parentLine: derivedFrom,
+          anchor: anchorNote.id,
+          fifths: fifthIndex
+        };
+        notes.push(note);
+        positions.push(pos);
+      }
+      state.lines.push({ id, limit, generation, anchor: anchorNote.id, derivedFrom, steps, orientation: norm.clone(), notes: [] });
+      renderLine(id, notes, color, generation);
+      notes.forEach(n => state.notes.push(n));
+      return notes;
+    }
+
+    function renderLine(id, notes, color, generation) {
+      const thickness = lineThickness(generation);
+      const group = new THREE.Group();
+      for (let i=0;i<notes.length-1;i++) {
+        const start = notes[i].position;
+        const end = notes[i+1].position;
+        const dir = new THREE.Vector3().subVectors(end, start);
+        const length = dir.length();
+        const center = start.clone().add(dir.clone().multiplyScalar(0.5));
+        const cylGeom = new THREE.CylinderGeometry(thickness, thickness, length, 8, 1, true);
+        const cylMat = new THREE.MeshStandardMaterial({ color, transparent:true, opacity: generation===0?0.9:0.7 });
+        const cyl = new THREE.Mesh(cylGeom, cylMat);
+        cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
+        cyl.position.copy(center);
+        group.add(cyl);
+      }
+      notes.forEach(note => {
+        const sphereGeo = new THREE.SphereGeometry(noteSize(generation), 24, 18);
+        const sphereMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: generation===0?0.5:0.3, roughness: 0.35, metalness: 0.15 });
+        const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+        sphere.position.copy(note.position);
+        sphere.userData = note;
+        group.add(sphere);
+        state.spheres.push(sphere);
+      });
+      group.name = `line-${id}`;
+      space.add(group);
+      state.meshes.push(group);
+    }
+
+    function buildLattice() {
+      // clear
+      state.lines = [];
+      state.notes = [];
+      state.spheres = [];
+      state.meshes.forEach(m => space.remove(m));
+      state.meshes = [];
+
+      // base anchor
+      const anchor = {
+        id: 'root',
+        counts: {2:0,3:0,5:0,7:0,11:0},
+        position: new THREE.Vector3(0,0,0),
+        ratio: '1/1',
+        name: 'D',
+        limit: 3,
+        generation: 0,
+        fifths: 0
+      };
+
+      const baseNotes = createLine({
+        id: 'L3-root',
+        limit: 3,
+        generation: 0,
+        anchorNote: anchor,
+        steps: state.A,
+        orientation: orientationMap[3],
+        derivedFrom: null
+      });
+
+      // derived lines from base 3-limit notes
+      baseNotes.forEach(note => {
+        [5,7,11].forEach(prime => {
+          const derivedId = `${note.id}-L${prime}`;
+          const derivedNotes = createLine({
+            id: derivedId,
+            limit: prime,
+            generation: 1,
+            anchorNote: note,
+            steps: state.B,
+            orientation: orientationMap[prime].clone().add(new THREE.Vector3(note.position.x*0.01, note.position.y*0.01, note.position.z*0.01)),
+            derivedFrom: note.id
+          });
+          // on these new lines: 3-limit extension (same gen) + deeper prime lines (gen 2)
+          derivedNotes.forEach(childNote => {
+            const threeLineId = `${childNote.id}-L3`;
+            createLine({
+              id: threeLineId,
+              limit: 3,
+              generation: 1,
+              anchorNote: childNote,
+              steps: state.B,
+              orientation: orientationMap[3].clone().applyAxisAngle(new THREE.Vector3(0,1,0), (childNote.position.x + childNote.position.y)*0.02),
+              derivedFrom: childNote.id
+            });
+            if (state.C > 0) {
+              [5,7,11].forEach(pr2 => {
+                const id2 = `${childNote.id}-L${pr2}`;
+                createLine({
+                  id: id2,
+                  limit: pr2,
+                  generation: 2,
+                  anchorNote: childNote,
+                  steps: state.C,
+                  orientation: orientationMap[pr2].clone().applyAxisAngle(new THREE.Vector3(1,1,0).normalize(), (childNote.position.z + pr2)*0.05),
+                  derivedFrom: childNote.id
+                });
+              });
+            }
+          });
+        });
+      });
+
+      refreshResults();
+    }
+
+    function onResize() {
+      const { clientWidth, clientHeight } = canvasContainer;
+      renderer.setSize(clientWidth, clientHeight);
+      camera.aspect = clientWidth / clientHeight;
+      camera.updateProjectionMatrix();
+    }
+
+    window.addEventListener('resize', onResize);
+
+    function updateSelection(note) {
+      state.selection = note;
+      const lineage = note.parentLine ? `来源线：${note.parentLine}` : '来源线：原始线';
+      selectionBox.innerHTML = `
+        <div><strong>${note.name}</strong> · ${note.limit}-limit · 代数 ${note.generation}</div>
+        <div class="mono">比值 ${note.ratio}</div>
+        <div>${lineage}</div>
+        <div>锚点：${note.anchor}</div>
+        <div>归属线：${note.lineId}</div>
+      `;
+    }
+
+    function handlePointerMove(event) {
+      pointer.x = (event.clientX / renderer.domElement.clientWidth) * 2 - 1;
+      pointer.y = -(event.clientY / renderer.domElement.clientHeight) * 2 + 1;
+    }
+
+    function handlePointerDown(event) {
+      if (event.buttons === 3) {
+        controls.enableRotate = true;
+      }
+    }
+
+    function handleClick(event) {
+      pointer.x = (event.clientX / renderer.domElement.clientWidth) * 2 - 1;
+      pointer.y = -(event.clientY / renderer.domElement.clientHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(state.spheres);
+      if (intersects.length > 0) {
+        const note = intersects[0].object.userData;
+        updateSelection(note);
+        playInterval(note);
+      }
+    }
+
+    function refreshResults() {
+      const keyword = searchInput.value.trim().toLowerCase();
+      resultContainer.innerHTML = '';
+      const entries = [];
+      state.lines.forEach(line => {
+        const label = `${line.id} · ${line.limit}-limit · 代 ${line.generation}`;
+        if (!keyword || label.toLowerCase().includes(keyword)) {
+          entries.push({ type:'line', label, line });
+        }
+      });
+      state.notes.forEach(note => {
+        const label = `${note.name} · ${note.ratio} · L${note.limit} · 代 ${note.generation}`;
+        if (!keyword || label.toLowerCase().includes(keyword)) {
+          entries.push({ type:'note', label, note });
+        }
+      });
+      entries.slice(0,180).forEach(entry => {
+        const div = document.createElement('div');
+        div.className = 'result-item';
+        div.textContent = entry.label;
+        div.dataset.type = entry.type;
+        div.addEventListener('click', () => {
+          if (entry.type === 'note') {
+            updateSelection(entry.note);
+            focusPosition(entry.note.position);
+          } else {
+            const n0 = state.notes.find(n => n.lineId === entry.line.id && n.anchor === entry.line.anchor);
+            if (n0) focusPosition(n0.position);
+          }
+        });
+        resultContainer.appendChild(div);
+      });
+    }
+
+    function focusPosition(vec) {
+      controls.target.copy(vec);
+      camera.position.copy(vec.clone().add(new THREE.Vector3(6,4,6)));
+    }
+
+    function attachInputHandlers() {
+      document.getElementById('rebuild').addEventListener('click', () => {
+        state.A = clamp(parseInt(document.getElementById('inputA').value,10) || 20, 1, 50);
+        state.B = clamp(parseInt(document.getElementById('inputB').value,10) || 8, 1, 30);
+        state.C = clamp(parseInt(document.getElementById('inputC').value,10) || 2, 0, 20);
+        state.u = clamp(parseFloat(document.getElementById('inputU').value) || 0.7, 0.1, 10);
+        state.v = clamp(parseFloat(document.getElementById('inputV').value) || 3, 0.5, 15);
+        buildLattice();
+      });
+      searchInput.addEventListener('input', refreshResults);
+    }
+
+    function clamp(val, min, max) { return Math.min(Math.max(val, min), max); }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    function playInterval(note) {
+      if (!state.audioCtx) {
+        state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      const ctx = state.audioCtx;
+      const baseFreq = 293.6648; // D4
+      const rootFreq = baseFreq;
+      const targetFreq = baseFreq * note.value;
+      const u = state.u;
+      const v = state.v;
+
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      const gain2 = ctx.createGain();
+      osc1.type = 'sine';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(rootFreq, ctx.currentTime);
+      osc2.frequency.setValueAtTime(targetFreq, ctx.currentTime);
+      gain1.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain2.gain.setValueAtTime(0.15, ctx.currentTime);
+
+      osc1.connect(gain1).connect(ctx.destination);
+      osc2.connect(gain2).connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      osc1.start(now);
+      osc1.stop(now + u + v);
+      osc2.start(now + u);
+      osc2.stop(now + u + v);
+    }
+
+    function setupPointerControls() {
+      renderer.domElement.addEventListener('pointermove', handlePointerMove);
+      renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.addEventListener('click', handleClick);
+      renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+      window.addEventListener('keydown', (e) => {
+        const step = 0.3;
+        if (e.key === 'a') { controls.target.x -= step; camera.position.x -= step; }
+        if (e.key === 'd') { controls.target.x += step; camera.position.x += step; }
+        if (e.key === 'w') { controls.target.y += step; camera.position.y += step; }
+        if (e.key === 's') { controls.target.y -= step; camera.position.y -= step; }
+      });
+    }
+
+    function init() {
+      attachInputHandlers();
+      setupPointerControls();
+      buildLattice();
+      animate();
+    }
+
+    init();
+  </script>
+</body>
+</html>
